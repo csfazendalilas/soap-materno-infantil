@@ -24,6 +24,13 @@ details.section{margin:0;border:0}
 .follow{padding:0 0 8px}.follow+.follow{border-top:1px solid #e8e7f3}
 .follow h3{margin-top:10px}.follow label{min-width:132px}
 @media(max-width:480px){.follow .fields label{flex-basis:100%}.follow input[type=date]{min-height:40px}}
+#growth{white-space:pre-line;line-height:1.65}#growth:not(:empty){padding:10px 12px;margin:8px 0;background:#f3f0ff;border-radius:10px}
+#massAdvice{white-space:pre-line}#massAdvice.attn{background:#fff0db;color:#854310}
+#check{margin:4px 0 8px}#unit{padding:6px 9px;font-size:12px}
+.measures .fields{align-items:flex-end}.measures input[type=date]{min-height:40px}
+.measures label:has([type=date]){flex-basis:150px}
+#note{line-height:1.48;tab-size:2}
+@media(max-width:500px){.measures .fields label{flex-basis:40%}}
 </style>
 <header><div><b>✚</b><strong>SOAP Rápido</strong><em>MATERNO-INFANTIL</em><span class="right dot">Uso offline</span><button class="soft" id="next">Próximo atendimento →</button></div></header>
 <main><nav></nav><div class="grid"><div id="form"></div>
@@ -33,7 +40,7 @@ details.section{margin:0;border:0}
 <textarea autocomplete="off" spellcheck="false" aria-label="Texto SOAP" id="note" readonly></textarea>
 <div class="row"><button id="copy" class="primary">Copiar SOAP</button><button id="clear">Limpar</button></div>
 <p id="msg" role="status"></p><details open><summary>Registro no e-SUS APS</summary><p id="pec"></p><p>Preencha também os campos estruturados no prontuário. A cópia do texto não substitui esses registros.</p></details></aside></div>
-<footer>PACK municipal enviado, pp. 167–174. Lembretes complementares identificados no formulário. Cadernetas do MS • Criança, 7ª ed., pp. 69–90 e Gestante, 2026, pp. 28, 36–41, 69, 86–91 e Passaporte. Confira protocolos e calendário vigentes. Dados apenas em memória. Revise antes de copiar. O texto copiado permanece na área de transferência do dispositivo.</footer>
+<footer>PACK municipal enviado, pp. 167–174. Lembretes complementares identificados no formulário. Perda neonatal • MS, Atenção à Saúde do Recém-Nascido, vol. I, p. 183. Cadernetas do MS • Criança, 7ª ed., pp. 69–90 e Gestante, 2026, pp. 28, 36–41, 69, 86–91 e Passaporte. Confira protocolos e calendário vigentes. Dados apenas em memória. Revise antes de copiar. O texto copiado permanece na área de transferência do dispositivo.</footer>
 <a href="#preview" id="jump">Ver SOAP ↓</a></main>
 <script>
 'use strict'
@@ -128,21 +135,95 @@ return '<p>PACK, pp. 173–174 • avaliar até 10 dias e novamente com 6 semana
  cond('htPanel',hint('htHint')+row(dates('htDate','PA prévia conferida em','',''),field('htValue','PA prévia (mmHg)','','','Ex. 120/80'))+free('htPlan','Plano de controle pressórico','P','Seguimento da PA'))+
  group('contraReview','Contracepção','Discutida|Definição adiada|Método mantido','P','Contracepção')+free('contraPlan','Método escolhido ou conduta combinada','P','Plano contraceptivo')
 }
+// Medidas de origem documental ficam juntas. Valores apenas referidos vão para S.
+function childMeasures(a){
+ const history=row(num('bw','Peso ao nascer','g',''),num('discharge','Peso de alta','g',''),date('dischargeDate','Data da alta'))+
+ group('weightSource','Fonte dos pesos de nascimento e alta','Caderneta ou laudo|Relato do responsável','')+
+ '<small>Registre em gramas. Exemplo: 3656 ou 3.656. Sem fonte marcada, o histórico fica em S.</small>'
+ const comparison=row(num('prior','Peso anterior','kg',''),date('priorDate','Data da medida'))
+ return '<div class="measures"><h3>Medidas e evolução do peso</h3>'+
+ (a===0?history:fold('Pesos de nascimento e alta',history,false))+
+ row(num('weight','Peso atual',unit,''),num('height',a<24?'Comprimento':'Altura','cm'),a<=24?num('pc','PC','cm'):'')+
+ '<div class="row"><button id="unit">'+(unit==='g'?'Usar quilos':'Usar gramas')+'</button><output id="bmi"></output></div>'+
+ fold('Comparar com outra consulta',comparison,false)+
+ cond('paChild',row(field('pa','PA (mmHg)','','','Ex. 90/60')))+
+ '<output id="growth"></output><p id="massAdvice"></p>'+
+ cond('lossReview',group('lossChoice','Interpretação após avaliação clínica','Compatível com perda fisiológica|Incompatível com perda fisiológica|A reavaliar',''))+
+ '<p>Confira as curvas por idade e sexo na Caderneta.</p></div>'
+}
+const gramText=g=>g.toLocaleString('pt-BR',{maximumFractionDigits:1})+' g'
+function weightReport(nums,kg,age,info,add){
+ const g=kg?Math.round(kg*1000):null,b=nums.bw,dc=nums.discharge
+ const days=elapsed('dischargeDate'),prevDays=elapsed('priorDate')
+ const lines=[],source=has('weightSource','Caderneta ou laudo')?'O':'S'
+ const during=age===null?stage===0:age<28
+ const validDischarge=days!==null&&(age===null||days<=age)
+ if(days!==null&&!validDischarge)errors.push('A alta não pode ser anterior ao nascimento.')
+ if(age!==null&&prevDays>age)errors.push('A medida anterior não pode anteceder o nascimento.')
+ const historic=(label,weight,when)=>{if(weight)add(source,label+(source==='S'&&has('weightSource','Relato do responsável')?' referido':'')+': '+gramText(weight)+(when!==null?' ('+offsetDate(-when)+')':''))}
+ historic('Peso ao nascer',b,null)
+ historic('Peso de alta',dc,days)
+ if(!dc&&days!==null)add(source,'Alta em '+offsetDate(-days))
+ const same=days!==null&&days===prevDays&&nums.prior&&dc===Math.round(nums.prior*1000)
+ if(nums.prior&&!same)add('O','Peso anterior: '+fmt(nums.prior,3)+' kg'+(prevDays!==null?' ('+offsetDate(-prevDays)+')':''))
+ if(g)add('O','Peso atual: '+(unit==='g'||during?gramText(g):fmt(kg,3)+' kg'))
+ const loss=!!(b&&g&&g<b&&during),pct=b&&g?(b-g)*100/b:0
+ if(b&&g&&during){
+  if(g===b)lines.push('Peso atual igual ao de nascimento')
+  else lines.push((loss?'Perda ponderal':'Ganho desde o nascimento')+': '+(Math.abs(pct)<0.05?'< 0,1':Math.abs(pct).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1}))+'% ('+gramText(Math.abs(b-g))+')')
+ }
+ function compare(ref,days,from){
+  const diff=g-ref
+  if(diff===0){lines.push('Peso inalterado desde a '+from);return}
+  const speed=days>0?Math.abs(diff)/days:null
+  lines.push((diff>0?'Ganho':'Perda')+' desde a '+from+': '+(speed!==null?(speed<0.05?'< 0,1':fmt(speed,1))+' g/dia ('+gramText(Math.abs(diff))+' em '+days+(days===1?' dia':' dias')+')':gramText(Math.abs(diff))))
+ }
+ if(g&&dc&&(days===null||validDischarge))compare(dc,days,'alta')
+ if(g&&nums.prior&&!same&&(age===null||prevDays<=age))compare(Math.round(nums.prior*1000),prevDays,'última consulta')
+ let tips=[],alert=false
+ if(during&&b){
+  tips.push('MS • Nos primeiros dias, a perda pode chegar a 10% do peso ao nascer. Para este bebê, 10% equivalem a '+gramText(b/10)+' (peso de '+gramText(b*0.9)+'). Recuperação esperada por volta do 10º dia.')
+  if(loss){
+   if(age===null)tips.push('Informe a data de nascimento para avaliar a perda. Selecione a conclusão após o exame.')
+   if(nums.ga<37)tips.push('Prematuridade • a referência geral não basta para classificar. Individualize a avaliação com a equipe neonatal.')
+   if(pct>=10){alert=true;tips.push(pct>10?'Acima da referência de 10%. Avaliar prontamente.':'Atingiu 10%. Avaliar prontamente.')}
+   else if(age!==null&&age>=10){alert=true;tips.push('Peso de nascimento ainda não recuperado. Reavaliar hoje.')}
+   else if(!nums.ga||nums.ga>=37)tips.push('Abaixo de 10%. Conferir dias de vida, trajetória do peso, mamadas, diurese e hidratação antes de classificar.')
+   if(age>10&&pct>10)tips.push('Encaminhamento hospitalar urgente conforme o guia do MS.')
+  }
+ }
+ if(g&&dc&&days===null)tips.push('Informe a data da alta para calcular g/dia.')
+ if(g&&dc&&days===0)tips.push('Alta hoje. Sem dia completo entre as datas para calcular g/dia.')
+ if(g&&dc&&g<dc&&during){alert=true;tips.push('O peso caiu desde a alta. Avaliar evolução e alimentação.')}
+ if(alert)info.push(age>10&&pct>10?'Perda acima de 10% após o décimo dia. Avaliação hospitalar urgente.':'Rever evolução ponderal, alimentação e hidratação hoje.')
+ put('growth',lines.join('\n'))
+ for(const line of lines)add('O',line)
+ put('massAdvice',tips.join('\n'))
+ $('#massAdvice').className=alert?'due attn':''
+ visible('lossReview',loss)
+ const choice=$('#lossChoice button'),blocked=alert||age===null||nums.ga<37
+ choice.disabled=blocked
+ if(blocked)press(choice,false)
+ if(has('lossChoice','Compatível com perda fisiológica')&&has('assess','Ganho ponderal insuficiente'))info.push('Reveja a interpretação da perda e do ganho de peso.')
+ if(has('lossChoice','Compatível com perda fisiológica'))add('A','Compatível com perda ponderal fisiológica neonatal')
+ if(has('lossChoice','Incompatível com perda fisiológica'))add('A','Perda ponderal incompatível com a evolução fisiológica neonatal')
+ if(has('lossChoice','A reavaliar'))add('A','Perda ponderal neonatal a reavaliar')
+}
 function render(){
 today=new Date();now=Date.UTC(today.getFullYear(),today.getMonth(),today.getDate())
-seq=0;dirty=false;editing=false;manual='';unit='kg'
+seq=0;dirty=false;editing=false;manual='';unit=mode===0&&stage===0?'g':'kg'
 $('nav').innerHTML=modules.map((m,i)=>'<button aria-pressed="'+(i===mode)+'">'+m+'</button>').join('')
 const c=mode===0,p=mode===1,a=ages[stage],infant=c&&a<6
 let top=group('stage','',stages[mode].join('|'),'')
 if(c)top+=row(date('birth','Nascimento'),field('comp','Acompanhante','S'))+'<output id="age"></output>'+
-fold('Peso anterior e dados do nascimento',row(num('prior','Peso anterior','kg'),date('priorDate','Data da medida','O'))+row(num('bw','Peso ao nascer','g','S'),num('ga','IG ao nascer','sem','S'),num('gad','Dias adicionais','d','S'))+group('delivery','Parto','Vaginal|Cesárea')+free('neonatal','História perinatal e intercorrências','S','História perinatal')+free('scrdetails','Triagens e resultados verificados','O','Triagens'),stage===0)
+fold('Dados do nascimento',row(num('ga','IG ao nascer','sem','S'),num('gad','Dias adicionais','d','S'))+group('delivery','Parto','Vaginal|Cesárea')+free('neonatal','História perinatal e intercorrências','S','História perinatal')+free('scrdetails','Detalhes das triagens e retestes','O','Detalhes das triagens'),stage===0)
 else{
 if(p)top+='<div class="usbox"><h3>Datação pelo ultrassom</h3><small>Informe a idade gestacional do laudo na data do exame.</small>'+row(date('usDate','Data do USG'),num('usWeeks','Semanas','','','Semanas no USG'),num('usDays','Dias (0 a 6)','','','Dias no USG'))+'<output id="usResult"></output></div>'+
 row(date('dum','DUM','S'))+'<output id="dating"></output><small id="difference"></small>'+
 fold('IG atual informada manualmente',row(num('weeks','IG hoje','sem','','IG'),num('days','Dias','d','','Dias')))+
 '<div id="datingChoice" hidden>'+group('method','Qual datação usar no SOAP e nos lembretes?','USG|DUM|IG manual','')+'</div><p id="window"></p>'
 +fold('História obstétrica',row(...['G','P','C','A'].map(k=>num('gp'+k,k,'','S',k)))+group('gest','Gestação','Única|Gemelar|Tripla ou mais')+
-(stage===0?group('planned','Gestação planejada','Sim|Não')+group('history','Antecedentes relevantes','Diabetes gestacional anterior|Parto prematuro|Cirurgia uterina|Tromboembolismo|Depressão','S','Antecedentes',true)+'<p>Rever medicações, alergias, tabaco, álcool, outras substâncias e riscos sociais. Reservar espaço privado para abordar violência.</p>':'')+free('us','Outros achados do ultrassom','O','USG')+free('hist','Antecedentes, medicamentos e alergias','S','Antecedentes'))
+(stage===0?group('planned','Gestação planejada','Sim|Não')+group('history','Antecedentes relevantes','Diabetes gestacional anterior|Parto prematuro|Cirurgia uterina|Tromboembolismo|Depressão','S','Antecedentes',true)+'<p>Rever medicações, alergias, tabaco, álcool, outras substâncias e riscos sociais. Reservar espaço privado para abordar violência.</p>':'')+free('us','Outros achados do ultrassom','O','USG')+free('hist','Outros antecedentes e alergias','S','Antecedentes'))
 else top+=row(date('deliveryDate','Data do parto','S'))+'<output id="postdays"></output>'+group('delivery','Parto','Vaginal|Cesárea|Instrumental')+free('events','Intercorrências do parto e da alta','S','Intercorrências')
 top+=row(field('pa','PA (mmHg)','','','120/80'),num('weight','Peso','kg'),num('height','Altura','cm'))+'<output id="bmi"></output>'
 if(p)top+=row(num('au','AU','cm'),num('bcf','BCF','bpm'),num('pre','Peso pré-gestacional','kg','S'))+'<p>Curvas de ganho da Caderneta (pp. 86–91) para adultas com gestação única. Conferir o gráfico segundo o IMC pré-gestacional.</p>'
@@ -166,30 +247,33 @@ if(a>=6&&a<=36)s+=free('textures','Alimentos, texturas e bebidas','S','Alimenta�
 if(a>=6&&a<=60)s+=group('supp','Suplementação referida','Ferro|Vitamina A|Outros micronutrientes','S','Suplementação referida',true)
 if(a>=6)s+=group('dent','Acompanhamento odontológico','Em acompanhamento|Ainda não iniciado')
 s+=group('elim','Eliminações','Diurese e evacuações habituais|Constipação|Diurese reduzida','S','',true)+group('sleep','Sono','Tranquilo|Despertares frequentes|Dificuldade para dormir')+
-fold('Rotina, vínculo e suplementação',group('support','Rede de apoio','Presente|Insuficiente')+'<p>Observar vínculo, segurança em casa e possíveis sinais de violência ou negligência. Abordar com privacidade.</p>'+free('routine',a>=36?'Aprendizagem, fala, socialização e comportamento':'Sono, interação e cuidados','S','Rotina')+free('meds','Medicamentos e suplementos em uso','S','Em uso'))
+fold('Rotina, vínculo e suplementação',group('support','Rede de apoio','Presente|Insuficiente')+'<p>Observar vínculo, segurança em casa e possíveis sinais de violência ou negligência. Abordar com privacidade.</p>'+free('routine',a>=36?'Aprendizagem, fala, socialização e comportamento':'Interação e cuidados','S','Rotina')+free('meds',a>=6&&a<=60?'Outros medicamentos em uso':'Medicamentos e suplementos em uso','S','Em uso'))
 }else s+=group('lochia','Lóquios relatados','Em redução|Aumentados|Odor desagradável')+group('mood','Humor','Estável|Tristeza|Ansiedade|Irritabilidade')+group('support','Rede de apoio','Presente|Insuficiente')+free('mental','Saúde mental, vínculo e segurança','S','Saúde mental')
-}else s+=group('mf','Movimentos fetais referidos','Presentes|Reduzidos|Deixou de sentir|Ainda não percebidos')+free('meds','Medicamentos e suplementos em uso','S','Em uso')
+}else s+=group('mf','Movimentos fetais referidos','Presentes|Reduzidos|Deixou de sentir|Ainda não percebidos')+free('meds','Outros medicamentos e suplementos em uso','S','Em uso')
 if(p)s+=group('net','Apoio e bem-estar','Conta com apoio|Apoio insuficiente|Sofrimento emocional','S','',true)+group('dental','Pré-natal odontológico','Realizado|Agendado|Pendente')+free('referral','Maternidade ou CPN de referência informado pela gestante','S','Referência para o parto')
-if(mode===2)s+='<p>Abordar em privacidade. Confusão, risco de autoagressão ou de dano ao bebê exigem avaliação imediata.</p>'+group('contraception','Contracepção referida','DIU|Implante|Laqueadura|Preservativo|Sem método|Outro')+free('reproductive','Preferências e planejamento reprodutivo','S','Planejamento reprodutivo')
+if(mode===2)s+='<p>Abordar em privacidade. Confusão, risco de autoagressão ou de dano ao bebê exigem avaliação imediata.</p>'+group('contraception','Contracepção referida','DIU|Implante|Laqueadura|Preservativo|Sem método|Outro')+free('reproductive','Preferências da puérpera','S','Preferências contraceptivas')
 html+=card('História clínica',s)
 if(c){
 let dev='<div id="marks"></div><div id="bandWarning" class="warn"></div><p id="prevMarks"></p><div id="chat"><p>M-CHAT-R • 16 a 30 meses. Confira o rastreio na Caderneta (pp. 87–88) ou no PEC. Um resultado positivo não confirma TEA.</p>'+free('chatResult','M-CHAT-R • data e resultado conferidos','O','M-CHAT-R')+'</div>'
 html+=card('Desenvolvimento',dev+group('dev','Avaliação do desenvolvimento','Adequado para a idade|Alerta para o desenvolvimento|Provável atraso no desenvolvimento','A','Desenvolvimento')+free('devnote','Observações do exame','O','Desenvolvimento'))
 }
 const findings=c?'Bom estado geral|Hidratação preservada|Coloração habitual|Eupneia|Abdome flácido'+(a<=2?'|Sem icterícia|Fontanela plana':''):'Bom estado geral|Mucosas coradas|Eupneia|Sem edema'
-let o=group('normal','Achados verificados',findings,'O','',true)+'<p><button class="soft" id="check">Confirmar todos os achados acima</button></p>'
+const early=c&&a<=2
+let o=group('normal','Achados verificados',findings,'O','',true)
+if(early)o+=group('reflexes','Reflexos primitivos presentes','Moro|Sucção|Preensão palmar','O','Reflexos primitivos presentes',true)+
+ group('newbornExam','Exame do lactente','Pulsos femorais palpáveis e simétricos|Ortolani negativo|Barlow negativo|Genitália sem alterações|Períneo sem alterações|Palato íntegro','O','',true)
+o+='<p><button class="soft" id="check">Confirmar todos os achados acima</button></p>'
 if(c&&a<=1)o+=exam('jaundice','Icterícia','Presente')+exam('eye','Olhos','Segue com o olhar|Estrabismo|Alteração pupilar')
-if(c)o+=fold('Exame por sistemas e sinais vitais',row(num('temp','Temperatura','°C'),num('pulse','FC','bpm'),num('fr','FR','irpm'))+exam('heart','Ausculta cardíaca','Ritmo regular, sem sopros|Sopro')+exam('lungs','Ausculta pulmonar','MV presente, sem ruídos adventícios|Sibilos|Estertores')+(a<=2?exam('umb','Umbigo','Coto seco|Cicatrizado|Secreção')+exam('red','Reflexo vermelho','Presente bilateralmente|Alterado'):'')+free('systems','Outros sistemas','O'))
+if(c)o+=fold('Exame por sistemas e sinais vitais',row(num('temp','Temperatura','°C'),num('pulse','FC','bpm'),num('fr','FR','irpm'))+exam('heart','Ausculta cardíaca','Ritmo regular, sem sopros|Sopro')+exam('lungs','Ausculta pulmonar','MV presente, sem ruídos adventícios|Sibilos|Estertores')+(a<=2?exam('umb','Umbigo','Coto seco|Cicatrizado|Secreção')+exam('red','Reflexo vermelho','Presente bilateralmente|Alterado'):'')+'')
 if(p)o+=exam('edema','Edema','Presente')+exam('pose','Apresentação fetal','Cefálica|Pélvica|Transversa')+fold('Exames do pré-natal','<p id="examGuide"></p>'+group('tests','Exames já solicitados, aguardando resultado','Hemograma|ABO/Rh|Glicemia|TOTG 75 g|HIV|Sífilis|Hepatite B|Hepatite C|Urina tipo I|Urocultura|USG|Coombs indireto|Toxoplasmose|HTLV|Eletroforese de hemoglobina','S','Refere aguardar',true)+free('lab','Datas e resultados conferidos','O','Exames')+'<p id="vaxGuide"></p>')
 if(mode===2)o+=exam('edema','Edema','Presente')+exam('observedLochia','Lóquios observados','Escassos|Moderados|Abundantes|Odor fétido')+exam('breast','Mamas','Sem alterações|Fissuras|Ingurgitamento')+exam('uterus','Involução uterina','Adequada|Alterada')+cond('wound',exam('scar','Ferida operatória','Limpa e seca|Hiperemia|Secreção'))+cond('perineum',exam('per','Períneo','Íntegro|Laceração|Episiotomia'))
-const measures=c?'<div class="measures"><h3>Medidas de hoje</h3>'+row(num('weight','Peso','kg'),num('height',a<24?'Comprimento':'Altura','cm'),a<=24?num('pc','PC','cm'):'')+cond('paChild',row(field('pa','PA (mmHg)','','','Ex. 90/60')))+
-'<p>Confira as curvas por idade e sexo na Caderneta, inclusive a trajetória do IMC.</p>'+
-'<div class="row"><button id="unit">Usar gramas</button><output id="bmi"></output></div>'+'<output id="growth"></output>'+'</div>':''
-html+=card('Exame físico',o+free('other','Outros achados ou alterações','O')+exam('vacc','Vacinação','Em dia|Em atraso|Caderneta não apresentada')+cond('late',free('missing','Vacinas pendentes','O','Pendências vacinais'))+measures)
+const measures=c?childMeasures(a):''
+html+=card('Exame físico',o+free('other','Outros achados ou alterações por sistema','O')+exam('vacc','Vacinação','Em dia|Em atraso|Caderneta não apresentada')+cond('late',free('missing','Vacinas pendentes','O','Pendências vacinais'))+measures)
 html+=card('Avaliação',group('assess','',c?'Crescimento adequado|Ganho ponderal insuficiente|Risco nutricional':p?'Risco habitual|Risco intermediário|Alto risco':'Evolução puerperal fisiológica|Intercorrência puerperal','A',p?'Risco gestacional':'')+free('diagnosis','Diagnóstico e problemas ativos','A'))
 html+=card('Plano','<div id="plan"><button aria-pressed="false" id="confirmPlan">✓ Orientações de rotina realizadas</button><p id="summary"></p>'+fold('Ajustar orientações','<div id="guide" class="chips" data-sec="P" data-label="Orientações realizadas" data-multi="true"></div>')+'</div>'+
 group('action','Condutas realizadas','Encaminhamento à sala de vacinação|Encaminhamento à saúde bucal|Atualização da caderneta'+(p?'|Encaminhamento ao pré-natal de alto risco':''),'P','',true)+free('orders','Exames solicitados hoje','P','Solicitados')+free('rx','Prescrições realizadas','P','Prescrito')+free('more','Outras condutas','P')+group('return','Retorno',c?(stage<visits.length-1?'Aos '+visits[stage+1]+'|':'')+'Em 7 dias|Em 1 mês|Em 1 ano':p?'Em 7 dias|Em 15 dias|Em 30 dias':'Em 7 dias|Na 6ª semana pós-parto','P','Retorno')+free('custom','Outro prazo ou data de retorno','P','Retorno'))
 form.innerHTML=html+card(c?'Para conversar com a família':p?'Para conversar com a gestante':'Para conversar com a puérpera','<small id="topic"></small><ul id="tips"></ul><p>Guia de conversa. Estas dicas não entram automaticamente no SOAP.</p>')
+$('#guide').closest('details').ontoggle=()=>put('summary',$('#guide').closest('details').open?'':all('#guide button').map(b=>b.textContent).join(' · ')+'.')
 $('aside details').open=true
 $('#stage').children[stage].setAttribute('aria-pressed',true)
 $('#pec').textContent=['Confira peso e comprimento ou altura na mesma data, desenvolvimento e vacinação.','Confira IG, PA, peso e altura, testes por trimestre, vacinação e saúde bucal.','Confira o registro do parto e do atendimento puerperal.'][mode]
@@ -219,7 +303,7 @@ let selected=on('guide');guide.dataset.list=g.join('|');guide.replaceChildren()
 for(let t of g){let b=document.createElement('button');b.textContent=t;press(b,selected.includes(t));guide.append(b)}
 }
 press($('#confirmPlan'),on('guide').length===g.length)
-put('summary',g.join(' · ')+'.')
+put('summary',guide.closest('details').open?'':g.join(' · ')+'.')
 }
 // Sugestões de conversa independentes do registro clínico.
 const familyTips=[
@@ -378,8 +462,13 @@ let parts={S:[],O:[],A:[],P:[]},nums={},info=[],w=null,d=null,igDays=null
 const add=(k,t)=>{if(t)parts[k].push(t.replace(/[.\s]+$/,'')+'.')}
 for(let e of all('input[data-unit]')){
 let t=e.value.trim(),id=e.id;if(!t)continue
-let n=Number(t.replace(',','.')),max={weight:unit==='g'?300000:500,height:300,pc:100,usWeeks:45,usDays:6,weeks:45,days:6,ga:45,gad:6,bw:15000,temp:50,prior:500,pre:500,bcf:350,au:80,pulse:350,fr:200}[id]??99
+const grams=id==='bw'||id==='discharge'||(id==='weight'&&unit==='g')
+if(grams&&/^\d{1,3}\.\d{3}$/.test(t))t=t.replace('.','')
+const scale=grams||(!mode&&(id==='weight'||id==='prior'))
+if(scale&&(grams?!/^\d+$/.test(t):!/^\d+([.,]\d{1,3})?$/.test(t))){errors.push('Confira '+e.dataset.label+' em '+e.dataset.unit+'.');continue}
+let n=Number(t.replace(',','.')),max={weight:unit==='g'?300000:500,height:300,pc:100,usWeeks:45,usDays:6,weeks:45,days:6,ga:45,gad:6,bw:15000,discharge:15000,temp:50,prior:500,pre:500,bcf:350,au:80,pulse:350,fr:200}[id]??99
 if(!/^\d+([.,]\d+)?$/.test(t)||n>max||(!n&&!/^(gp|weeks|days|usDays|gad)/.test(id))||(/^(gp|weeks|days|usWeeks|usDays|ga|gad)/.test(id)&&!Number.isInteger(n))){errors.push('Confira '+e.dataset.label+' e a unidade.');continue}
+if(scale&&((grams?n:n*1000)<100||(!mode&&stage===0&&(grams?n:n*1000)>15000))){errors.push('Confira '+e.dataset.label+' e a unidade.');continue}
 nums[id]=n
 }
 const kg=nums.weight/(unit==='g'?1000:1)
@@ -387,7 +476,7 @@ let bmi=kg&&nums.height?'IMC '+fmt(kg/(nums.height/100)**2)+' kg/m²':''
 if(mode===1&&nums.height&&nums.pre)bmi+=(bmi?' · ':'')+'IMC pré-gestacional '+fmt(nums.pre/(nums.height/100)**2)+' kg/m²'
 if(kg&&nums.pre)bmi+=(bmi?' · ':'')+ 'Variação desde o início da gestação '+fmt(kg-nums.pre)+' kg'
 put('bmi',bmi)
-let growth='',context=modules[mode]+' — '+stages[mode][stage].toLowerCase()
+let context=modules[mode]+' — '+stages[mode][stage].toLowerCase()
 if(!mode){
 context='Consulta de puericultura'
 let age=elapsed('birth'),ageText='',ageM=ages[stage],devM=ageM
@@ -419,10 +508,11 @@ if(all('.milestone').some(x=>x.value==='Ausente ao exame')){
 visible('chat',ageM>=16&&ageM<=30)
 visible('paChild',ageM>=36||ages[stage]>=36)
 put('age',ageText)
-let delta=elapsed('priorDate');if(age!==null&&delta>age)errors.push('Peso anterior à data de nascimento.');if(nums.gad!=null&&nums.ga>=37&&nums.ga+nums.gad/7>45)errors.push('Confira a idade gestacional ao nascer.')
-if(kg&&nums.prior)growth='Variação de peso '+fmt((kg-nums.prior)*1000)+' g'+(delta>0?' ('+fmt((kg-nums.prior)*1000/delta,1)+' g/dia)':'')
-if(stage===0&&kg&&nums.bw)growth+=(growth?' · ':'')+'Variação desde o nascimento '+fmt((kg*1000/nums.bw-1)*100,1)+'%'
-put('growth',growth)
+if(nums.gad!=null&&nums.ga>=37&&nums.ga+nums.gad/7>45)errors.push('Confira a idade gestacional ao nascer.')
+weightReport(nums,kg,age,info,add)
+if(nums.height)add('O',(ages[stage]<24?'Comprimento':'Altura')+': '+fmt(nums.height)+' cm')
+if(nums.pc)add('O','PC: '+fmt(nums.pc)+' cm')
+add('O',bmi)
 }else if(mode===1){
 // Datação em dias civis. A IG do laudo é a do dia do exame.
 const since=elapsed('usDate'),dum=elapsed('dum'),options={}
@@ -498,7 +588,7 @@ if(has('dev','Adequado para a idade')&&all('.milestone').some(x=>x.value==='Ause
 if(nums.gad!=null&&!nums.ga)errors.push('Informe as semanas ao nascer.')
 for(let dt of all('input[type=date]'))if(!dt.closest('[hidden]')&&dt.validity.badInput)errors.push('Complete a data de '+dt.parentElement.textContent+'.')
 for(let e of all('[data-sec]')){
-let {sec,label,unit:u}=e.dataset;if(!sec||e.closest('[hidden]'))continue
+let {sec,label,unit:u}=e.dataset;if(!sec||e.closest('[hidden]')||(!mode&&['height','pc'].includes(e.id)))continue
 let t=e.classList.contains('chips')?on(e.id).filter(x=>x!=='Outras').join(', '):e.value.trim()
 if(u!==undefined)t=nums[e.id]!=null?fmt(nums[e.id],4)+(u?' '+u:''):''
 
@@ -507,17 +597,31 @@ if(e.id==='denied'&&t){
 const neg=on('denied').map(x=>x.toLocaleLowerCase('pt-BR')),last=neg.pop()
 t=(mode?'Nega ':'Responsável nega ')+(neg.length?neg.join(', ')+' e ':'')+last
 }
+if(e.id==='reflexes'&&t){
+ const refs=on('reflexes'),last=refs.pop()
+ t=(refs.length?refs.join(', ')+' e ':'')+(last==='Moro'?last:last.toLowerCase())
+ t=t.replace('Sucção','sucção')
+ label=refs.length?'Reflexos primitivos presentes':'Reflexo primitivo presente'
+}
+if(e.id==='newbornExam'){
+ let list=on(e.id)
+ const pair=(a,b,l)=>{if(list.includes(a)&&list.includes(b))list=list.filter(x=>x!==b).map(x=>x===a?l:x)}
+ pair('Ortolani negativo','Barlow negativo','Ortolani e Barlow negativos')
+ pair('Genitália sem alterações','Períneo sem alterações','Genitália e períneo sem alterações')
+ list.forEach(x=>add('O',x));continue
+}
 if(e.id==='normal')t=on(e.id).map((v,i)=>i?v[0].toLowerCase()+v.slice(1):v).join(', ');if(t)add(sec,(label?label+': ':'')+t)
 }
 if(has('sym','Outras')&&!value('story'))errors.push('Descreva as outras queixas.')
-add('O',bmi);add('O',growth)
+if(mode)bmi.split(' · ').filter(Boolean).forEach(x=>add('O',x))
 for(let status of ['Observado','Relatado','Ausente ao exame','Não avaliado']){
 let items=all('.milestone').filter(x=>x.value===status).map(x=>x.getAttribute('aria-label').toLowerCase())
 if(items.length)add(status==='Relatado'?'S':'O',status+' ('+items.join(', ')+')')
 }
 if(dirty)parts.S.unshift(context+'.')
 put('warning',[...errors,...info].join(' '))
-note.value=Object.entries(parts).map(([k,v])=>k+'. '+v.join(' ')).join('\n\n')
+// Cada registro em linha própria. Reunir somente frases idênticas na mesma seção.
+note.value=Object.entries(parts).map(([k,v])=>[k+'.',...new Set(v)].join('\n')).join('\n\n')
 $('#copy').disabled=!dirty||errors.length>0
 put('pec',['Confira peso e comprimento ou altura, desenvolvimento e vacinação.','Confira IG, PA, peso e altura, testes por trimestre, vacinação e saúde bucal.','Confira o parto e o registro da consulta puerperal.'][mode])
 }
@@ -533,11 +637,15 @@ if(id==='stage'){if(!active)reset(mode,[...group.children].indexOf(b));return}
 if(b.id==='eraseMarks'){all('.milestone').forEach(x=>x.value='');update();return}
 if(b.id==='unit'){
 let el=$('#weight');if(el.value.trim())return put('warning','Apague o peso antes de trocar a unidade.')
-unit=unit==='kg'?'g':'kg';el.dataset.unit=unit;el.parentElement.firstChild.textContent='Peso ('+unit+')';b.textContent=unit==='kg'?'Usar gramas':'Usar quilos';update();return}
+unit=unit==='kg'?'g':'kg';el.dataset.unit=unit;el.parentElement.firstChild.textContent='Peso atual ('+unit+')';b.textContent=unit==='kg'?'Usar gramas':'Usar quilos';update();return}
 if(b.id==='trio'){
 all('#denied button').slice(0,3).forEach(x=>press(x,!active))
 }else if(b.id==='check'||b.id==='confirmPlan'){
-let buttons=all(b.id==='check'?'#normal button':'#guide button'),state=!buttons.every(x=>x.getAttribute('aria-pressed')==='true');buttons.forEach(x=>press(x,state))
+let buttons=all(b.id==='check'?'#normal button,#reflexes button,#newbornExam button':'#guide button'),state=!buttons.every(x=>x.getAttribute('aria-pressed')==='true')
+if(b.id==='check'&&state&&((has('jaundice','Presente')&&!has('normal','Sem icterícia'))||(has('edema','Presente')&&!has('normal','Sem edema')))){
+ put('warning','Há um achado divergente. Confirme os demais individualmente ou revise o exame.');return
+}
+buttons.forEach(x=>press(x,state))
 }else if(b.id==='every'){
 let rows=all('.milestone');if(rows.some(x=>x.value&&x.value!=='Observado')&&!confirm('Substituir os marcos individuais por observados?'))return
 let v=rows.every(x=>x.value==='Observado')?'':'Observado';rows.forEach(x=>x.value=v)
@@ -545,6 +653,12 @@ let v=rows.every(x=>x.value==='Observado')?'':'Observado';rows.forEach(x=>x.valu
 if(group.dataset.multi!=='true'||(['sym','elim','latch'].includes(id)&&b===group.firstChild)) [...group.children].forEach(x=>press(x,false))
 else if(['sym','elim','latch'].includes(id))press(group.firstChild,false)
 press(b,!active)
+if(!active){
+ for(const [pos,neg] of [['jaundice','Sem icterícia'],['edema','Sem edema']]){
+ if(id===pos){const prev=all('#normal button').find(x=>x.textContent===neg);if(prev)press(prev,false)}
+ if(id==='normal'&&b.textContent===neg)all('#'+pos+' button').forEach(x=>press(x,false))
+ }
+}
 if(!active&&(id==='sym'||id==='denied')){
 let opposite=all(id==='sym'?'#denied button':'#sym button').find(x=>x.textContent===b.textContent)
 if(opposite)press(opposite,false)
@@ -553,6 +667,7 @@ if(opposite)press(opposite,false)
 dirty=true;update()
 }
 form.oninput=e=>{
+if(!mode&&['weight','bw','discharge','dischargeDate','birth','ga','gad'].includes(e.target.id))all('#lossChoice button').forEach(b=>press(b,false))
 if(mode===1&&['usDate','usWeeks','usDays','dum','weeks','days'].includes(e.target.id))all('#method button').forEach(b=>press(b,false))
 dirty=true;update()
 }
